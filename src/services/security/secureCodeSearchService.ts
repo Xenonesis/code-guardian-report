@@ -36,6 +36,15 @@ export interface SearchResult {
   highlightedCode: string;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export class SecureCodeSearchService {
   private snippets: CodeSnippet[] = [];
   private searchIndex: Map<string, Set<string>> = new Map();
@@ -344,14 +353,24 @@ export class SecureCodeSearchService {
    * Highlight matched terms in code
    */
   private highlightMatches(code: string, matchedTerms: string[]): string {
-    let highlightedCode = code;
+    // The result is rendered with dangerouslySetInnerHTML, so every segment of
+    // the raw code must be HTML-escaped; only the <mark> tags are real markup.
+    const terms = matchedTerms
+      .filter((term) => term.length > 0)
+      .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
-    matchedTerms.forEach((term) => {
-      const regex = new RegExp(`(${term})`, "gi");
-      highlightedCode = highlightedCode.replace(regex, "<mark>$1</mark>");
-    });
+    if (terms.length === 0) {
+      return escapeHtml(code);
+    }
 
-    return highlightedCode;
+    const regex = new RegExp(`(${terms.join("|")})`, "gi");
+    return code
+      .split(regex)
+      .map((part, index) =>
+        // split() with a capture group puts matches at odd indices
+        index % 2 === 1 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)
+      )
+      .join("");
   }
 
   /**
